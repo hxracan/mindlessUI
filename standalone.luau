@@ -1,123 +1,181 @@
 local function demo(Mindless)
-	local pink = Color3.fromRGB(255, 111, 144)
-	local app = Mindless.new({
-		Title = "mindless",
-		Icon = "",
-		Accent = pink,
-		Opacity = 0.81,
-		Wave = 1,
-		Motion = true,
-		ThirdPerson = true,
-		Cursor = true,
-	})
-	local function effect(key, scale)
-		return function(value)
-			app:Effect(key, if scale then value / scale else value)
+	local pink = Color3.fromRGB(255, 123, 161)
+	local smoke = Color3.fromRGB(15, 16, 22)
+	local app = Mindless.new({ Title = "mindless", Accent = pink, Surface = smoke, Opacity = 0.35, Icon = "" })
+	local lighting = game:GetService("Lighting")
+	local function style(k, divisor)
+		return function(v)
+			app:Style(k, if divisor then v / divisor else v)
 		end
 	end
 
-	local lighting = game:GetService("Lighting")
-	local visuals = app:Tab("visuals")
-	visuals:Toggle("shadows", lighting.GlobalShadows, function(on)
-		lighting.GlobalShadows = on
+	local world = app:Tab("visuals", 1)
+	world:Section("lighting", 1)
+	local shadows = world:Toggle("shadows", lighting.GlobalShadows, function(v)
+		lighting.GlobalShadows = v
 	end)
-	visuals:Toggle("floating lights", true, effect("dust"))
-	visuals:Slider("brightness", 0, 10, math.clamp(math.round(lighting.Brightness), 0, 10), function(n)
-		lighting.Brightness = n
-	end)
-	visuals:Slider("time of day", 0, 23, math.floor(lighting.ClockTime), function(n)
-		lighting.ClockTime = n
-	end)
-
-	local look = app:Tab("appearance")
-	local function tint(c)
-		app:SetAccent(c)
-	end
-	local accent = look:Color("accent", pink, tint, tint)
-	local opacity = look:Slider("opacity", 40, 100, 81, function(n)
-		app:SetOpacity(n / 100)
-	end)
-	look:Toggle("brain cursor", true, effect("cursor"))
-
-	local map = app:Tab("map")
-	map:Toggle("motion", true, function(on)
-		app:SetMotion(on)
-	end)
-	map:Toggle("light pulses", true, effect("pulses"))
-	map:Slider("wave height", 0, 200, 100, function(n)
-		app:SetWave(n / 100)
-	end)
-	map:Slider("line width", 1, 5, 2, effect("thickness"))
-	map:Slider("speed", 30, 200, 100, effect("speed", 100))
-	map:Slider("slider wiggle", 0, 200, 100, effect("wiggle", 100))
-	map:Button("recenter", function()
-		app:Reset()
-	end)
-
-	local effects = app:Tab("effects")
-	effects:Slider("background blur", 0, 24, 4, effect("blur"))
-	effects:Slider("screen dim", 0, 70, 12, effect("dim", 100))
-	effects:Slider("contrast", -40, 40, 4, effect("contrast", 100))
-	effects:Slider("saturation", -100, 100, 0, effect("saturation", 100))
 	local bloom = app:Own(Instance.new("BloomEffect"))
 	bloom.Enabled = false
-	bloom.Intensity = 0.24
-	bloom.Size = 22
+	bloom.Intensity = 0.32
+	bloom.Size = 24
 	bloom.Parent = lighting
-	effects:Toggle("world bloom", false, function(on)
-		bloom.Enabled = on
+	local glow = world:Toggle("bloom", false, function(v)
+		bloom.Enabled = v
 	end)
-	effects:Slider("bloom strength", 0, 100, 24, function(n)
+	local hour = world:Slider("time of day", 0, 23, math.floor(lighting.ClockTime), function(n)
+		lighting.ClockTime = n
+	end)
+	local light = world:Slider("brightness", 0, 10, math.clamp(math.round(lighting.Brightness), 0, 10), function(n)
+		lighting.Brightness = n
+	end)
+	world:Section("presets", 2)
+	world:Button("golden hour", function()
+		shadows.Set(true)
+		glow.Set(true)
+		hour.Set(17)
+		light.Set(3)
+	end)
+	world:Button("reset lighting", function()
+		for _, c in { shadows, glow, hour, light } do
+			c.Set(c.initial)
+		end
+	end)
+
+	local lens = app:Tab("camera", 5)
+	lens:SingleColumn(true)
+	local cam = workspace.CurrentCamera
+	local fov = lens:Slider(
+		"field of view",
+		40,
+		100,
+		math.clamp(math.round(if cam then cam.FieldOfView else 70), 40, 100),
+		function(n)
+			if workspace.CurrentCamera then
+				workspace.CurrentCamera.FieldOfView = n
+			end
+		end
+	)
+	lens:Choice({ "close", "classic", "wide" }, function(i)
+		fov.Set(({ 50, 70, 90 })[i])
+	end)
+	lens:Button("reset lens", function()
+		fov.Set(fov.initial)
+	end)
+
+	local effects = app:Tab("effects", 4)
+	local film = app:Own(Instance.new("ColorCorrectionEffect"))
+	film.Enabled = false
+	film.Parent = lighting
+	effects:Section("film", 1)
+	effects:Toggle("color grading", false, function(v)
+		film.Enabled = v
+	end)
+	effects:Slider("saturation", -100, 100, 0, function(n)
+		film.Saturation = n / 100
+	end)
+	effects:Slider("contrast", -60, 60, 0, function(n)
+		film.Contrast = n / 100
+	end)
+	effects:Section("bloom", 2)
+	effects:Slider("bloom strength", 0, 100, 32, function(n)
 		bloom.Intensity = n / 100
 	end)
-	effects:Slider("bloom radius", 0, 56, 22, function(n)
+	effects:Slider("bloom radius", 0, 56, 24, function(n)
 		bloom.Size = n
 	end)
 
-	local camera = app:Tab("camera")
-	local fov = if workspace.CurrentCamera then workspace.CurrentCamera.FieldOfView else 70
-	local field = camera:Slider("field of view", 40, 100, math.clamp(math.round(fov), 40, 100), function(n)
-		if workspace.CurrentCamera then
-			workspace.CurrentCamera.FieldOfView = n
-		end
+	local settings = app:Tab("ui settings", 7)
+	local colors = app:Tab("themes", 2)
+	settings:Section("glass", 1)
+	settings:Slider("transparency", 0, 95, 65, function(n)
+		app:SetOpacity(1 - n / 100)
 	end)
-	camera:Choice({ "portrait", "classic", "wide" }, function(i)
-		field.Set(({ 50, 70, 90 })[i])
+	settings:Slider("row shade", 5, 100, 22, style("shade", 100))
+	settings:Button("edit colors", function()
+		colors:Open()
 	end)
-	camera:Button("reset lens", function()
-		field.Set(fov)
+	settings:Slider("blur", 0, 22, 5, style("blur"))
+	settings:Slider("outline", 0, 100, 36, style("outline", 100))
+	settings:Section("layout", 1)
+	settings:Slider("roundness", 0, 20, 6, style("radius"))
+	settings:Slider("spacing", 0, 14, 2, style("spacing"))
+	settings:Toggle("roomy rows", game:GetService("UserInputService").TouchEnabled, style("roomy"))
+	settings:Section("feedback", 2)
+	settings:Toggle("animations", true, function(v)
+		app:SetMotion(v)
+	end)
+	settings:Slider("animation speed", 40, 200, 100, style("speed", 100))
+	settings:Toggle("click sounds", true, style("sound"))
+	settings:Slider("volume", 0, 100, 22, style("volume", 100))
+	settings:Section("window", 2)
+	settings:Button("reset style", function()
+		app:ResetStyle()
+	end)
+	settings:Button("reset window", function()
+		app:Reset()
+	end)
+	settings:Button("minimize", function()
+		app:Minimize(true)
 	end)
 
-	local audio = app:Tab("sound")
-	audio:Toggle("interface sounds", true, effect("sound"))
-	audio:Slider("volume", 0, 100, 25, effect("volume", 100))
-	audio:Slider("pitch", 50, 150, 100, effect("pitch", 100))
-	audio:Button("play sample", function()
-		app:Chime()
-	end)
-
-	local themes = app:Tab("themes")
-	local function glass(c)
+	local function tint(c)
+		app:SetAccent(c)
+	end
+	local function background(c)
 		app:SetSurface(c)
 	end
-	local surface = themes:Color("glass", Color3.fromRGB(36, 31, 43), glass, glass)
+	colors:Section("accent color", 1)
+	local accent = colors:Color("accent", pink, tint, tint)
+	colors:Section("panel color", 2)
+	local surface = colors:Color("surface", smoke, background, background)
+	colors:Section("presets", 1)
 	for _, preset in
 		{
-			{ "rose milk", "ff6f90", "241f2b", 81 },
-			{ "sea glass", "64ebcd", "0c2126", 76 },
-			{ "moonlight", "b7a2ff", "1c1830", 89 },
-			{ "apricot", "ffbc80", "271b18", 82 },
-			{ "graphite", "e9e9ef", "14141a", 92 },
-			{ "orchid", "fa86ee", "281629", 77 },
+			{ "rose", "ff7ba1", "0f1016" },
+			{ "ice", "7cdcff", "0b1720" },
+			{ "mint", "67f1c0", "10201d" },
+			{ "violet", "b39cff", "141026" },
+			{ "mono", "e6e8ed", "111214" },
 		}
 	do
-		themes:Button(preset[1], function()
-			surface.Set(preset[3])
+		colors:Button(preset[1], function()
 			accent.Set(preset[2])
-			opacity.Set(preset[4])
+			surface.Set(preset[3])
 		end)
 	end
-	app:Profiles(app:Tab("profiles"))
+	local channels = app:Tab("channels", 6)
+	for bank = 1, 4 do
+		channels:Section("bank " .. bank, (bank - 1) % 2 + 1)
+		local switches, levels = {}, {}
+		local meter = channels:Status("")
+		local function render()
+			local total, count = 0, 0
+			for i = 1, 8 do
+				if switches[i] then
+					count += 1
+					total += levels[i]
+				end
+			end
+			meter.Text = string.format("%d active   ·   mix %d%%", count, math.round(total / 8))
+		end
+		for i = 1, 8 do
+			local id = (bank - 1) * 8 + i
+			local suffix = string.format("%02d", id)
+			switches[i] = id % 3 ~= 0
+			levels[i] = (id * 37) % 101
+			channels:Toggle("channel " .. suffix, switches[i], function(on)
+				switches[i] = on
+				render()
+			end)
+			channels:Slider("level " .. suffix, 0, 100, levels[i], function(n)
+				levels[i] = n
+				render()
+			end)
+		end
+		render()
+	end
+	app:Profiles(app:Tab("profiles", 8))
+	channels:Open()
 	return app
 end
 
@@ -151,6 +209,8 @@ local function label(parent, text, size, bold)
 		Font = if bold then Enum.Font.GothamBold else Enum.Font.GothamMedium,
 		TextXAlignment = Enum.TextXAlignment.Left,
 		TextTruncate = Enum.TextTruncate.AtEnd,
+		TextStrokeColor3 = rgb(0, 0, 0),
+		TextStrokeTransparency = 0.63,
 		Size = UDim2.fromScale(1, 1),
 	})
 end
@@ -177,15 +237,10 @@ function Mindless.new(options)
 	})
 	local root = box(gui)
 	root.Size = UDim2.fromScale(1, 1)
-	local map = box(root)
-	map.AnchorPoint = Vector2.new(0.5, 0.5)
-	map.Position = UDim2.fromScale(0.5, 0.5)
 	local ui, items, skins, connections = {}, {}, {}, {}
 	local accent = opt.Accent or rgb(255, 111, 144)
-	local opacity = math.clamp(opt.Opacity or 0.81, 0.4, 1)
-	local surface = opt.Surface or rgb(36, 31, 43)
-	local wave = opt.Wave or 1
-	local w, h, cw, ch
+	local opacity = math.clamp(opt.Opacity or 0.35, 0.05, 1)
+	local surface = opt.Surface or rgb(15, 16, 22)
 	local gesture, hidden, dead
 	local function link(signal, fn)
 		table.insert(connections, signal:Connect(fn))
@@ -204,27 +259,12 @@ function Mindless.new(options)
 		refresh()
 	end
 	function ui:SetOpacity(n)
-		opacity = math.clamp(n, 0.4, 1)
+		opacity = math.clamp(n, 0.05, 1)
 		refresh()
 	end
 	function ui:SetSurface(color)
 		surface = color
 		refresh()
-	end
-	local function panel(parent, r, z)
-		local p = box(parent, r, z)
-		make("UIGradient", p, {
-			Rotation = 75,
-			Color = ColorSequence.new(rgb(255, 250, 255), rgb(184, 183, 210)),
-			Transparency = NumberSequence.new(0.065, 0),
-		})
-		p.Active = true
-		local stroke = make("UIStroke", p, { Color = white, Transparency = 0.61, Thickness = 1 })
-		skin(function()
-			p.BackgroundColor3 = surface
-			p.BackgroundTransparency = 1 - opacity
-		end)
-		return p, stroke
 	end
 	local function point(input)
 		return Vector2.new(input.Position.X, input.Position.Y)
@@ -272,10 +312,7 @@ function Mindless.new(options)
 	link(Input.WindowFocusReleased, function()
 		finish(true)
 	end)
-	local lastMotion = true
-	local settings =
-		{ sound = true, volume = 0.25, pitch = 1, speed = 1, pulses = true, dust = true, thickness = 2, wiggle = 1, cursor = true }
-	local sliders = {}
+	local settings = { sound = true, volume = 0.22, pitch = 1, speed = 1 }
 	local clips = {}
 	local function sound(which)
 		if not settings.sound or settings.volume == 0 then
@@ -294,50 +331,6 @@ function Mindless.new(options)
 		clip.PlaybackSpeed = settings.pitch * ({ tap = 1.5, open = 1.18, tick = 1.9, save = 0.93 })[which]
 		clip.TimePosition = 0
 		clip:Play()
-	end
-	local blur = make("BlurEffect", game:GetService("Lighting"), { Name = "mindless haze", Size = 4 })
-	local grade =
-		make("ColorCorrectionEffect", game:GetService("Lighting"), { Name = "mindless film", Contrast = 0.04 })
-	local dim = box(root, nil, 1)
-	dim.Size = UDim2.fromScale(1, 1)
-	dim.BackgroundColor3 = rgb(12, 9, 23)
-	dim.BackgroundTransparency = 0.88
-	map.ZIndex = 2
-	local dust = {}
-	for i = 1, 24 do
-		local mote = dot(dim, 2 + i % 3)
-		mote.BackgroundTransparency = 0.45 + (i % 4) * 0.1
-		mote.Visible = false
-		dust[i] = mote
-	end
-	skin(function()
-		for _, mote in dust do
-			mote.BackgroundColor3 = accent
-		end
-	end)
-	local function syncFx()
-		local open = not hidden and gui.Enabled
-		dim.Visible = open
-		blur.Enabled = open and blur.Size > 0
-		grade.Enabled = open
-	end
-	function ui:Effect(key, v)
-		lastMotion = true
-		if key == "blur" then
-			blur.Size = v
-			syncFx()
-		elseif key == "contrast" then
-			grade.Contrast = v
-		elseif key == "saturation" then
-			grade.Saturation = v
-		elseif key == "dim" then
-			dim.BackgroundTransparency = 1 - v
-		elseif settings[key] ~= nil then
-			settings[key] = v
-		end
-	end
-	function ui:Chime()
-		sound("save")
 	end
 	local function pictogram(parent, index, centered)
 		local icon = box(parent)
@@ -386,13 +379,8 @@ function Mindless.new(options)
 			end
 		end)
 	end
-	local Run = game:GetService("RunService")
 	local Tween = game:GetService("TweenService")
-	local player = Players.LocalPlayer
 	local motion = opt.Motion ~= false
-	local page, elapsed, tickTime = 1, 0, 0
-	local compact, diameter, bottom
-	local saved, pointerGui, pointer
 	local function animate(o, goals, duration, spring)
 		if not motion then
 			for k, v in goals do
@@ -411,7 +399,6 @@ function Mindless.new(options)
 		):Play()
 	end
 	function ui:SetMotion(on)
-		lastMotion = true
 		motion = on
 	end
 	local function logo(parent, size)
@@ -426,11 +413,11 @@ function Mindless.new(options)
 			})
 		else
 			if image then
-				make(
-					"ImageLabel",
-					holder,
-					{ Size = UDim2.fromScale(1, 1), ImageContent = Content.fromObject(image), BackgroundTransparency = 1 }
-				)
+				make("ImageLabel", holder, {
+					Size = UDim2.fromScale(1, 1),
+					ImageContent = Content.fromObject(image),
+					BackgroundTransparency = 1,
+				})
 				return holder
 			end
 			local data = [=[................................................
@@ -517,496 +504,284 @@ function Mindless.new(options)
 		end
 		return holder
 	end
-	local modal = make("TextButton", root, {
-		Text = "",
-		Modal = true,
-		Selectable = false,
-		AutoButtonColor = false,
-		Size = px(1, 1),
-		BackgroundTransparency = 1,
-	})
-	if Input.MouseEnabled and opt.Cursor ~= false then
-		pointerGui = make("ScreenGui", gui.Parent, {
-			Name = "mindless pointer",
-			ResetOnSpawn = false,
-			ScreenInsets = Enum.ScreenInsets.None,
-			DisplayOrder = gui.DisplayOrder + 1,
-		})
-		pointer = box(pointerGui)
-		pointer.Size = px(36, 36)
-		local mini = logo(pointer, 28)
-		mini.Position = px(4, 4)
-		local tip = dot(pointer, 5)
-		tip.BackgroundColor3 = white
-		make("UIStroke", tip, { Thickness = 1, Color = surface })
-	end
-	local function release()
-		if not saved then
-			return
-		end
-		local s = saved
-		saved = nil
-		if s.camera then
-			player.CameraMinZoomDistance = s.min
-			player.CameraMaxZoomDistance = s.max
-			player.CameraMode = s.mode
-		end
-		if s.mouse then
-			Input.MouseBehavior = s.behavior
-			Input.MouseIconEnabled = s.icon
-		end
-	end
-	local function acquire()
-		if saved then
-			return
-		end
-		saved = {
-			camera = opt.ThirdPerson ~= false,
-			mouse = Input.MouseEnabled,
-			mode = player.CameraMode,
-			min = player.CameraMinZoomDistance,
-			max = player.CameraMaxZoomDistance,
-			behavior = Input.MouseBehavior,
-			icon = Input.MouseIconEnabled,
-		}
-		if saved.camera then
-			player.CameraMode = Enum.CameraMode.Classic
-			player.CameraMaxZoomDistance = math.max(saved.max, 18)
-			player.CameraMinZoomDistance = math.max(saved.min, 5)
-		end
-	end
-	local hub, hubStroke = panel(map, 100, 7)
-	local title = label(hub, opt.Title or "mindless", 18, true)
-	title.TextXAlignment = Enum.TextXAlignment.Center
-	local emblem = logo(hub, 84)
 
-	local dock = panel(map, 28, 9)
-	local buttons = {}
-	local shortcuts = {}
 	local function center(o)
 		o.TextXAlignment = Enum.TextXAlignment.Center
 		return o
 	end
-	local function tool(text)
-		local btn = center(label(dock, text, 14, true))
-		table.insert(buttons, btn)
-		link(btn.MouseEnter, function()
-			animate(btn, { TextColor3 = accent })
-		end)
-		link(btn.MouseLeave, function()
-			animate(btn, { TextColor3 = white })
-		end)
-		return btn
+	local selected
+	local x, y, w, h
+	local margin = 8
+	local width, height = 574, 406
+	local gap, radius, shade = 2, 6, 0.22
+	local blur = make("BlurEffect", game:GetService("Lighting"), { Name = "mindless", Size = 5 })
+	local window = box(root, 16)
+	window.Active = true
+	local outline = make("UIStroke", window, { Thickness = 1, Transparency = 0.64, Color = white })
+	make("UIGradient", window, { Rotation = 65, Color = ColorSequence.new(white, rgb(163, 164, 188)) })
+	local header = box(window)
+	header.Active = true
+	local badge = logo(header, 31)
+	badge.Position = px(13, 10)
+	local title = label(header, opt.Title or "mindless", 18, true)
+	place(title, 53, 0, 140, 51)
+	local close = box(window)
+	pictogram(close, 12, true)
+	local reopen = box(root, 20, 3)
+	reopen.Visible = false
+	reopen.Size = px(48, 48)
+	reopen.Position = px(10, 10)
+	reopen.BackgroundTransparency = 0.22
+	local mini = logo(reopen, 34)
+	mini.Position = px(7, 7)
+	make("UIStroke", reopen, { Color = white, Transparency = 0.6 })
+	local function divider()
+		local v = box(window)
+		v.BackgroundColor3 = white
+		v.BackgroundTransparency = 0.83
+		return v
 	end
-	local prev = tool("")
-	local counter = tool("1 / 2")
-	local nextPage = tool("")
-	local reset = tool("")
-	local fold = tool("")
-	for i, button in { prev, nextPage, reset, fold } do
-		local glyph = pictogram(button, i + 8, true)
-		local scale = make("UIScale", glyph, { Scale = 1 })
-		link(button.MouseEnter, function()
-			animate(scale, { Scale = 1.1 }, 0.2, true)
-		end)
-		link(button.MouseLeave, function()
-			animate(scale, { Scale = 1 })
-		end)
+	local across, down = divider(), divider()
+	local nav = make("ScrollingFrame", window, {
+		ScrollBarThickness = 0,
+		BorderSizePixel = 0,
+		BackgroundTransparency = 1,
+		ScrollingDirection = Enum.ScrollingDirection.Y,
+	})
+	local pageTitle = label(window, "", 17, true)
+	local grab = box(window, nil, 5)
+	for i = 1, 2 do
+		local mark = box(grab, 2)
+		mark.BackgroundColor3 = white
+		mark.BackgroundTransparency = 0.48
+		mark.Rotation = -45
+		place(mark, 9 + i * 5, 18 + i * 3, 16 - i * 4, 2)
 	end
-	prev.TextSize = 27
-	nextPage.TextSize = 27
-	reset.TextSize = 23
-	fold.TextSize = 24
-	local function hover(o, stroke)
-		link(o.MouseEnter, function()
-			animate(stroke, { Transparency = 0.14, Color = accent }, 0.14)
-		end)
-		link(o.MouseLeave, function()
-			animate(stroke, { Transparency = 0.61, Color = white }, 0.24)
-		end)
+	local function sync()
+		window.BackgroundColor3 = surface
+		window.BackgroundTransparency = 1 - opacity
+		reopen.BackgroundColor3 = surface
+		blur.Enabled = gui.Enabled and not hidden and blur.Size > 0
 	end
-	hover(hub, hubStroke)
-	local function rewire(t)
-		if not t.card.Visible then
-			return
+	skin(sync)
+	local search = make(
+		"TextBox",
+		window,
+		{
+			Text = "",
+			PlaceholderText = "filter…",
+			ClearTextOnFocus = false,
+			TextColor3 = white,
+			PlaceholderColor3 = muted,
+			TextSize = 13,
+			Font = Enum.Font.GothamMedium,
+			BackgroundColor3 = rgb(0, 0, 0),
+			BackgroundTransparency = 0.65,
+			BorderSizePixel = 0,
+			ClipsDescendants = true,
+		}
+	)
+	make("UICorner", search, { CornerRadius = UDim.new(0, 12) })
+	local empty = center(label(window, "no matching controls", 14, false))
+	local spacious = Input.TouchEnabled
+	local dock = box(root, 21, 3)
+	dock.BackgroundTransparency = 0.24
+	make("UIStroke", dock, { Color = white, Transparency = 0.77 })
+	nav.Parent = dock
+	nav.ScrollingDirection = Enum.ScrollingDirection.X
+	skin(function()
+		dock.BackgroundColor3 = surface
+	end)
+	local function arrange(t)
+		local query = search.Text:lower()
+		local dual = w >= 492 and not t.single
+		local column = if dual then math.floor((w - 34) / 2) else w - 24
+		local levels = { 0, 0 }
+		local counts = 0
+		local visible = {}
+		for _, r in t.rows do
+			local data = t.meta[r]
+			local match = query == "" or string.find(data.key, query, 1, true) ~= nil
+			if data.heading then
+				r.Visible = query == ""
+			else
+				r.Visible = match and (query ~= "" or not data.section or not data.section.folded)
+				if r.Visible then
+					counts += 1
+					if data.section then
+						data.section.row.Visible = true
+					end
+				end
+			end
 		end
-		local pos = t.card.Position
-		local x, y = pos.X.Offset, pos.Y.Offset + t.card.Size.Y.Offset / 2
-		local sx, sy = hub.Position.X.Offset + diameter / 2, hub.Position.Y.Offset + diameter / 2
-		local side = if x + cw / 2 < sx then -1 else 1
-		local ex = if side == -1 then x + cw else x
-		if compact and t.expanded then
-			ex = x + cw / 2
-			y = pos.Y.Offset
+		local slot = 1
+		local seen = 0
+		for _, r in t.rows do
+			if not r.Visible then
+				continue
+			end
+			local data = t.meta[r]
+			if data.heading then
+				slot = if dual then (data.section.side or (if levels[1] <= levels[2] then 1 else 2)) else 1
+				data.arrow.Text = if data.section.folded and query == "" then "+" else "−"
+			elseif not data.section then
+				slot = if dual and seen >= math.ceil(counts / 2) then 2 else 1
+			end
+			if not data.heading then
+				seen += 1
+			end
+			local rh = if data.compact then (if spacious then 43 else data.compact) else data.height
+			if data.heading then
+				rh = if spacious then 35 else 25
+			end
+			place(r, if slot == 1 then 1 else column + 11, levels[slot] + 1, column, rh)
+			levels[slot] += rh + gap
 		end
-		local theta = math.atan2(y - sy, ex - sx)
-		sx += math.cos(theta) * diameter * 0.48
-		sy += math.sin(theta) * diameter * 0.48
-		local dx, dy = ex - sx, y - sy
-		local len = math.max(1, math.sqrt(dx * dx + dy * dy))
-		local amp = math.min(19, len * 0.11) * wave
-		local cp = Path2DControlPoint.new
-		local points = {}
-		for j = 0, 4 do
-			local f = j / 4
-			local k = f * f * (3 - 2 * f)
-			local wobble = math.sin(f * math.pi) * math.sin(elapsed * 2.7 + t.slot * 1.6 + f * 7.7) * amp
-			local ax = sx + dx * f - dy / len * wobble
-			local ay = sy + dy * k + dx / len * wobble
-			local vx, vy = dx / 11, dy * f * (1 - f) * 0.55
-			points[j + 1] = cp(px(ax, ay), px(-vx, -vy), px(vx, vy))
-		end
-		t.path:SetControlPoints(points)
-		t.path.Thickness = settings.thickness
-		t.spark.Visible = settings.pulses and motion
-		if t.spark.Visible then
-			t.spark.Position = t.path:GetPositionOnCurve((elapsed * 0.34 + t.slot * 0.24) % 1)
-		end
-		t.port.Position = if compact and t.expanded
-			then UDim2.fromScale(0.5, 0)
-			else UDim2.fromScale(if side == -1 then 1 else 0, 0.5)
-	end
-	local function redraw()
-		for _, t in items do
-			rewire(t)
+		t.body.CanvasSize = px(0, math.max(levels[1], levels[2]) + 9)
+		if selected == t then
+			empty.Visible = counts == 0 and query ~= ""
+			pageTitle.Text = t.name
 		end
 	end
-	function ui:SetWave(n)
-		wave = math.clamp(n, 0, 2)
-		redraw()
+	local function layout()
+		local size = root.AbsoluteSize
+		local sw, sh = size.X, size.Y
+		if sw < 1 or sh < 1 then
+			sw, sh = 900, 600
+		end
+		local pad = if sw < 500 or sh < 370 then 4 else margin
+		local dh = if sh < 330 then 40 else 46
+		local lastW, lastH = w, h
+		w = math.min(width, math.max(190, sw - 2 * pad))
+		h = math.min(height, math.max(105, sh - dh - 2 * pad - 7))
+		x = math.clamp(x or (sw - w) / 2, pad, math.max(pad, sw - w - pad))
+		y = math.clamp(y or (sh - h - dh - 7) / 2, pad, math.max(pad, sh - h - dh - pad - 7))
+		place(window, x, y, w, h)
+		local top = if h < 270 then 38 else 45
+		local filter = math.min(144, math.floor(w * 0.32))
+		place(header, 0, 0, w - filter - 50, top)
+		place(search, w - filter - 45, (top - 26) / 2, filter, 26)
+		place(close, w - 43, 0, 43, top)
+		place(badge, 9, (top - 31) / 2, 31, 31)
+		title.Visible = w >= 443
+		place(title, 46, 0, 98, top)
+		place(pageTitle, if title.Visible then 148 else 45, 0, w - filter - (if title.Visible then 200 else 94), top)
+		pageTitle.TextSize = 14
+		pageTitle.TextColor3 = muted
+		place(across, 0, top, w, 1)
+		down.Visible = false
+		place(empty, 0, top, w, h - top)
+		local step = math.clamp(math.floor((sw - 18) / math.max(1, #items)), 40, 51)
+		local dw = math.min(sw - 2 * pad, #items * step + 8)
+		place(dock, math.clamp(x + (w - dw) / 2, pad, math.max(pad, sw - dw - pad)), y + h + 7, dw, dh)
+		place(nav, 4, 0, dw - 8, dh)
+		nav.CanvasSize = px(#items * step, 0)
+		place(grab, w - 33, h - 33, 33, 33)
+		grab.Visible = sw > 440 and sh > 330
+		for i, t in items do
+			place(t.key, (i - 1) * step + 1, 3, step - 2, dh - 6)
+			t.text.Visible = false
+			t.icon.Position = UDim2.new(0.5, -12, 0.5, -12)
+			place(t.body, 8, top + 4, w - 13, h - top - 12)
+			if lastW ~= w or lastH ~= h or t == selected then
+				arrange(t)
+			end
+		end
 	end
-	local layout
-	local function overlaps(card, other)
-		local x, y = card.Position.X.Offset, card.Position.Y.Offset
-		local a, b = other.Position.X.Offset, other.Position.Y.Offset
-		return x < a + other.Size.X.Offset + 4
-			and x + card.Size.X.Offset + 4 > a
-			and y < b + other.Size.Y.Offset + 4
-			and y + card.Size.Y.Offset + 4 > b
-	end
-	local free = {}
-	local function move(handle, target, click)
+	link(search:GetPropertyChangedSignal("Text"), function()
+		if selected then
+			selected.body.CanvasPosition = Vector2.new(0, 0)
+			arrange(selected)
+		end
+	end)
+
+	local function move(handle, resizing)
 		capture(handle, function()
-			local origin = target.Position
-			local moved = false
-			local z = target.ZIndex
-			local lastX = 0
-			return function(d)
-				if not moved and d.Magnitude < 6 then
-					return
-				end
-				moved = true
-				target.ZIndex = 11
-				if motion then
-					target.Rotation = math.clamp((d.X - lastX) * 0.27, -4, 4)
-					lastX = d.X
-				end
-				local xmax = math.max(0, w - target.Size.X.Offset)
-				local ymax = math.max(0, bottom - target.Size.Y.Offset)
-				target.Position =
-					px(math.clamp(origin.X.Offset + d.X, 0, xmax), math.clamp(origin.Y.Offset + d.Y, 0, ymax))
-				redraw()
-			end, function(cancel)
-				target.ZIndex = z
-				if moved then
-					animate(target, { Rotation = 0 }, 0.36, true)
-				end
-				if not moved then
-					if not cancel then
-						sound("open")
-						click()
-					end
-					return
-				end
-				local blocked = target ~= hub and overlaps(target, hub)
-				for _, other in items do
-					if other.card.Visible and target ~= other.card and overlaps(target, other.card) then
-						blocked = true
-					end
-				end
-				if cancel or blocked then
-					target.Position = origin
+			local a, b, c, d = x, y, w, h
+			return function(delta)
+				if resizing then
+					width = math.clamp(c + delta.X, 375, 860)
+					height = math.clamp(d + delta.Y, 264, 720)
 				else
-					free[target] = target.Position
+					x, y = a + delta.X, b + delta.Y
 				end
-				redraw()
+				layout()
+			end, function(cancel)
+				if cancel then
+					x, y, width, height = a, b, c, d
+					layout()
+				end
 			end
 		end)
 	end
-	local function pulse(scale)
-		if not motion then
-			return
-		end
-		scale.Scale = 0.9
-		animate(scale, { Scale = 1 }, 0.33, true)
-	end
-	local function pages()
-		return math.max(1, math.ceil(#items / 4))
-	end
-	local function selectPage(n)
-		page = (n - 1) % pages() + 1
-		layout(true)
-	end
-	tap(prev, function()
-		selectPage(page - 1)
-	end)
-	tap(nextPage, function()
-		selectPage(page + 1)
-	end)
-	tap(counter, function()
-		selectPage(page + 1)
-	end)
-	tap(reset, function()
-		ui:Reset()
-	end)
-	tap(fold, function()
-		ui:Minimize(true)
-	end)
-	move(hub, hub, function()
-		ui:Minimize(not hidden)
-	end)
+	move(header, false)
+	move(grab, true)
 	function ui:Reset()
-		table.clear(free)
-		layout(true)
+		width, height = 574, 406
+		x, y = nil, nil
+		layout()
+	end
+	function ui:Style(k, v)
+		if k == "roomy" then
+			spacious = v
+			if selected then
+				arrange(selected)
+			end
+		elseif k == "radius" then
+			radius = v
+		elseif k == "spacing" then
+			gap = v
+			layout()
+		elseif k == "blur" then
+			blur.Size = v
+		elseif k == "shade" then
+			shade = v
+		elseif k == "outline" then
+			outline.Transparency = 1 - v
+		elseif settings[k] ~= nil then
+			settings[k] = v
+		end
+		refresh()
 	end
 	function ui:Minimize(value)
 		finish(true)
 		hidden = value
-		if value then
-			release()
-		else
-			acquire()
+		window.Visible = not value
+		dock.Visible = not value
+		reopen.Visible = value
+		if not value then
+			window.Position = px(x, y + 8)
+			animate(window, { Position = px(x, y) }, 0.23)
 		end
-		layout(true)
+		sync()
 	end
-	layout = function(pop)
-		finish(true)
-		local size = root.AbsoluteSize
-		if not pop then
-			table.clear(free)
-		end
-		if size.X < 1 or size.Y < 1 then
-			size = Vector2.new(1024, 700)
-		end
-		w = math.clamp(size.X, 220, 1280)
-		h = math.clamp(size.Y, 180, 820)
-		map.Size = px(w, h)
-		compact = w < 800 or h < 460
-		local short = h < 370
-		local dh = if short then 40 else 50
-		bottom = h - dh - 14
-		diameter = if hidden
-			then 54
-			elseif compact then (if short then 48 else 64)
-			else math.clamp(math.floor(w * 0.14), 105, 170)
-		cw = if compact then math.min(225, math.floor((w - 28) / 2)) else math.min(342, math.floor(w * 0.34))
-		ch = if short then 42 else 54
-		place(hub, (w - diameter) / 2, if hidden or compact then 3 else (bottom - diameter) / 2, diameter, diameter)
-		title.Visible = not hidden and not compact
-		place(title, 0, diameter * 0.66, diameter, diameter * 0.19)
-		title.TextSize = math.max(13, math.floor(diameter * 0.135))
-		local es = diameter * (if title.Visible then 0.58 else 0.72)
-		emblem.Position = px((diameter - es) / 2, if title.Visible then diameter * 0.09 else (diameter - es) / 2)
-
-		emblem:FindFirstChildOfClass("UIScale").Scale = es / 84
-		syncFx()
-		modal.Visible = not hidden
-		dock.Visible = not hidden
-		if pointerGui then
-			pointerGui.Enabled = not hidden
-		end
-		local wide = not compact and #items > 0
-		local step = math.min(52, (w - 16) / 5)
-		place(dock, (w - step * 5) / 2, h - dh - 6, step * 5, dh)
-		for i, btn in buttons do
-			place(btn, (i - 1) * step, 0, step, dh)
-		end
-		counter.Text = page .. " / " .. pages()
-		prev.Visible = not wide
-		nextPage.Visible = not wide
-		counter.Visible = not wide
-		if wide then
-			local width = 48 * (#items + 2) + 16
-			place(dock, (w - width) / 2, h - dh - 6, width, dh)
-			place(reset, width - 102, 0, 48, dh)
-			place(fold, width - 54, 0, 48, dh)
-		end
-		for j, b in shortcuts do
-			b.Visible = wide
-			if wide then
-				place(b, 6 + 48 * (j - 1), 3, 46, dh - 6)
-			end
-			b.BackgroundTransparency = if page == items[j].group and items[j].expanded then 0.71 else 1
-		end
-		local open
-		for _, t in items do
-			if t.group == page and t.expanded and not open then
-				open = t
-			end
-		end
-		if compact and open then
-			for _, t in items do
-				if t.group == page and t ~= open then
-					t.expanded = false
-				end
-			end
-		end
-		local focus = compact and open ~= nil
-		if focus then
-			cw = math.min(w - 18, 360)
-		end
-		for _, t in items do
-			local visible = not hidden and page == t.group and (not focus or t == open)
-			t.spark.Visible = false
-			t.card.Visible = visible
-			t.path.Visible = visible
-			if not visible then
-				continue
-			end
-			local side = (t.slot - 1) % 2
-			local x, y, hh
-			if compact then
-				if focus then
-					x = (w - cw) / 2
-					y = diameter + 10
-					hh = math.min(t.height + ch + 10, math.max(ch + 38, bottom - y))
-				else
-					x = if side == 0 then 8 else w - 8 - cw
-					local gap = math.max(0, (bottom - diameter - 12 - 2 * ch) / 3)
-					y = diameter + 10 + gap + math.floor((t.slot - 1) / 2) * (ch + gap)
-					hh = ch
-				end
-			else
-				local inset = math.floor((w - 2 * cw - diameter) * 0.23)
-				x = if side == 0 then inset else w - inset - cw
-				local partner = items[t.index + (if t.slot <= 2 then 2 else -2)]
-				local function desired(item)
-					return if item and item.expanded then math.min(item.height + ch + 10, bottom - ch - 42) else ch
-				end
-				hh = desired(t)
-				local other = desired(partner)
-				local gap = math.clamp((bottom - hh - other) * 0.34, 18, 80)
-				y = (bottom - hh - other - gap) / 2
-				if t.slot > 2 then
-					y += other + gap
-				end
-			end
-			place(t.card, x, y, cw, hh)
-			place(t.header, 0, 0, cw, ch)
-			place(t.caption, if cw < 175 then 12 else 46, 0, cw - (if cw < 175 then 36 else 90), ch)
-			t.caption.TextSize = if cw < 175 then 14 else 18
-			t.glyph.Visible = cw >= 175
-			t.symbol.Text = if t.expanded then "−" else "+"
-			t.body.Visible = t.expanded
-			t.body.Position = px(9, ch)
-			t.body.Size = UDim2.new(1, -18, 1, -ch - 7)
-			t.divider.Visible = t.expanded
-			t.divider.Position = px(0, ch - 1)
-			t.scale.Scale = 1
-			if pop then
-				pulse(t.scale)
-				if motion and t.expanded then
-					t.body.Position = px(9, ch + 11)
-					animate(t.body, { Position = px(9, ch) }, 0.26)
-				end
-			end
-			rewire(t)
-		end
-		if not hidden then
-			local function restore(o)
-				local p = free[o]
-				if not p or not o.Visible then
-					return
-				end
-				local original = o.Position
-				o.Position = p
-				local valid = p.X.Offset + o.Size.X.Offset <= w and p.Y.Offset + o.Size.Y.Offset <= bottom
-				if o ~= hub and overlaps(o, hub) then
-					valid = false
-				end
-				for _, t in items do
-					if t.card.Visible and t.card ~= o and overlaps(o, t.card) then
-						valid = false
-					end
-				end
-				if not valid then
-					o.Position = original
-				end
-			end
-			restore(hub)
-			for _, t in items do
-				restore(t.card)
-			end
-			redraw()
-		end
-	end
-	make("UIScale", emblem, { Scale = 1 })
-	link(root:GetPropertyChangedSignal("AbsoluteSize"), function()
-		layout(false)
+	tap(close, function()
+		ui:Minimize(true)
+	end)
+	tap(reopen, function()
+		ui:Minimize(false)
 	end)
 	link(Input.InputBegan, function(input, processed)
-		if gui.Enabled and not gesture and not processed and input.KeyCode == Enum.KeyCode.RightShift then
+		if not processed and not gesture and input.KeyCode == Enum.KeyCode.RightShift then
 			ui:Minimize(not hidden)
 		end
 	end)
-	local function frame(dt)
-		if dead or hidden or not gui.Enabled then
-			return
-		end
-		if Input.MouseEnabled then
-			local mouse = Input:GetLastInputType() ~= Enum.UserInputType.Touch
-			if mouse then
-				Input.MouseBehavior = Enum.MouseBehavior.Default
-			end
-			if pointer then
-				local p = Input:GetMouseLocation()
-				pointer.Position = px(p.X, p.Y)
-				pointer.Visible = mouse and settings.cursor
-				Input.MouseIconEnabled = not (mouse and settings.cursor)
-			end
-		end
-		if motion then
-			elapsed += dt * settings.speed
-		end
-		tickTime += dt
-		if tickTime >= 1 / 50 and (motion or lastMotion) then
-			lastMotion = motion
-			for _, paint in sliders do
-				paint(tickTime)
-			end
-			tickTime = 0
-			redraw()
-			emblem.Rotation = if motion then math.sin(elapsed * 1.8) * 3 else 0
-			for i, mote in dust do
-				mote.Visible = motion and settings.dust
-				if mote.Visible then
-					mote.Position = UDim2.fromScale(
-						(0.618 * i + 0.015 * math.sin(elapsed * 0.6 + i)) % 1,
-						(i * 0.391 - elapsed * (0.012 + i % 5 * 0.004)) % 1
-					)
-					mote.BackgroundTransparency = 0.63 + 0.23 * math.sin(i + elapsed * 1.7)
-				end
+	link(root:GetPropertyChangedSignal("AbsoluteSize"), function()
+		finish(true)
+		x, y = nil, nil
+		layout()
+	end)
+	link(gui:GetPropertyChangedSignal("Enabled"), sync)
+	layout()
+
+	local fields = {}
+	function ui:ResetStyle()
+		for key, c in fields do
+			if key:match("^ui settings/") or key:match("^themes/") then
+				c.Set(c.initial)
 			end
 		end
 	end
-	link(gui:GetPropertyChangedSignal("Enabled"), function()
-		syncFx()
-		if pointerGui then
-			pointerGui.Enabled = gui.Enabled and not hidden
-		end
-		if not gui.Enabled then
-			finish(true)
-			release()
-		elseif not hidden then
-			acquire()
-		end
-	end)
-	local renderKey = "mindless-" .. game:GetService("HttpService"):GenerateGUID(false)
-	Run:BindToRenderStep(renderKey, Enum.RenderPriority.Camera.Value + 1, frame)
-	acquire()
-	layout(false)
-
-	local fields = {}
 	local json = game:GetService("HttpService")
 	local coding = game:GetService("EncodingService")
 	local function finite(v)
@@ -1016,16 +791,6 @@ function Mindless.new(options)
 		local values, positions = {}, {}
 		for k, control in fields do
 			values[k] = control.Get()
-		end
-		local function store(key, obj)
-			local p = free[obj]
-			if p then
-				positions[key] = { p.X.Offset / w, p.Y.Offset / h }
-			end
-		end
-		store("hub", hub)
-		for i, t in items do
-			store("t" .. i, t.card)
 		end
 		return json:JSONEncode({ version = 1, values = values, positions = positions })
 	end
@@ -1059,21 +824,10 @@ function Mindless.new(options)
 		for k, control in fields do
 			control.Set(data.values[k])
 		end
-		table.clear(free)
-		local function restore(key, obj)
-			local p = data.positions[key]
-			if p then
-				free[obj] = px(p[1] * w, p[2] * h)
-			end
-		end
-		restore("hub", hub)
-		for i, t in items do
-			restore("t" .. i, t.card)
-		end
-		layout(true)
 		return true
 	end
 	function ui:Profiles(tab)
+		tab:SingleColumn(true)
 		local slot = 1
 		local session = {}
 		local busy = false
@@ -1166,121 +920,164 @@ function Mindless.new(options)
 		end)
 	end
 
-	function ui:Tab(name)
-		assert(#items < 8, "mindless supports up to eight nodes per map")
-		local i = #items + 1
-		local tab = {
-			name = name,
-			index = i,
-			group = math.ceil(i / 4),
-			slot = (i - 1) % 4 + 1,
-			height = 0,
-			expanded = i <= 2 and not compact,
-		}
+	function ui:Tab(name, index)
+		local tab = { name = name, rows = {}, meta = {} }
 		table.insert(items, tab)
-		local card, stroke = panel(map, 19, 3)
-		tab.card = card
-		tab.spark = dot(map, 6)
-		tab.spark.ZIndex = 2
-		tab.spark.BackgroundColor3 = white
-		make("UIStroke", tab.spark, { Thickness = 3, Color = white, Transparency = 0.77 })
-		tab.scale = make("UIScale", card, { Scale = 1 })
-		hover(card, stroke)
-		tab.path = make("Path2D", map, { Thickness = 2, ZIndex = 1 })
-		tab.header = box(card)
-		tab.glyph = pictogram(tab.header, i)
-		tab.caption = label(tab.header, name, 18, true)
-		tab.symbol = center(label(tab.header, "−", 22, false))
-		tab.symbol.Size = UDim2.new(0, 36, 1, 0)
-		tab.symbol.Position = UDim2.new(1, -38, 0, 0)
-		tab.divider = box(card)
-		tab.divider.BackgroundTransparency = 0.81
-		tab.divider.BackgroundColor3 = white
-		tab.divider.Size = UDim2.new(1, 0, 0, 1)
-		tab.port = dot(card, 10)
-		local rim = make("UIStroke", tab.port, { Thickness = 2 })
-		skin(function()
-			tab.path.Color3 = accent
-			tab.port.BackgroundColor3 = surface
-			rim.Color = accent
-		end)
-		local body = make("ScrollingFrame", card, {
+		local key = box(nav, 10)
+		tab.key = key
+		local icon = pictogram(key, index or ((#items - 1) % 8 + 1), false)
+		tab.icon = icon
+		local text = label(key, name, 14, true)
+		text.Position = px(43, 0)
+		text.Size = UDim2.new(1, -46, 1, 0)
+		tab.text = text
+		local flag = box(key, 2)
+		flag.Size = px(3, 18)
+		flag.Position = UDim2.new(0, 0, 0.5, -9)
+		flag.BackgroundTransparency = 0
+		local body = make("ScrollingFrame", window, {
+			Visible = false,
 			BackgroundTransparency = 1,
 			BorderSizePixel = 0,
 			ScrollBarThickness = 3,
-			CanvasSize = px(0, 0),
 			ScrollingDirection = Enum.ScrollingDirection.Y,
 		})
 		tab.body = body
-		function tab:Open()
-			page = tab.group
-			for _, other in items do
-				if other.group == page and (compact or other.slot % 2 == tab.slot % 2) then
-					other.expanded = false
-				end
-			end
-			tab.expanded = true
-			if hidden then
-				ui:Minimize(false)
-			else
-				layout(true)
+		local function paint()
+			local active = selected == tab
+			key.BackgroundColor3 = accent
+			key.BackgroundTransparency = if active then 0.77 else 1
+			flag.Visible = active
+			flag.BackgroundColor3 = accent
+			text.TextColor3 = if active then white else muted
+			body.ScrollBarImageColor3 = accent
+			for _, p in icon:GetChildren() do
+				p.Color3 = if active then accent else white
 			end
 		end
-		local key = box(dock, 14)
-		shortcuts[i] = key
-		local mark = pictogram(key, i, true)
-		local tip = panel(key, 9, 10)
-		place(tip, -41, -40, 128, 30)
-		tip.Visible = false
-		center(label(tip, name, 13, true))
-		skin(function()
-			key.BackgroundColor3 = accent
-		end)
+		tab.paint = paint
+		skin(paint)
 		link(key.MouseEnter, function()
-			tip.Visible = true
-			animate(mark, { Position = UDim2.new(0.5, -12, 0.5, -15) }, 0.2, true)
+			if selected ~= tab then
+				animate(key, { BackgroundTransparency = 0.9 }, 0.12)
+			end
 		end)
 		link(key.MouseLeave, function()
-			tip.Visible = false
-			animate(mark, { Position = UDim2.new(0.5, -12, 0.5, -12) })
+			if selected ~= tab then
+				animate(key, { BackgroundTransparency = 1 }, 0.14)
+			end
 		end)
+		function tab:Open()
+			if selected == tab then
+				return
+			end
+			local prior = selected
+			selected = tab
+			if prior then
+				prior.body.Visible = false
+				prior.paint()
+			end
+			search.Text = ""
+			arrange(tab)
+			body.Visible = true
+			paint()
+			local target = body.Position
+			body.Position = px(target.X.Offset + 6, target.Y.Offset)
+			animate(body, { Position = target }, 0.19)
+		end
 		tap(key, function()
-			tip.Visible = false
-			if page == tab.group and tab.expanded then
-				tab.expanded = false
-				layout(true)
-			else
-				tab:Open()
-			end
+			tab:Open()
 		end)
-		move(tab.header, card, function()
-			if tab.expanded then
-				tab.expanded = false
-				layout(true)
-			else
-				tab:Open()
+		layout()
+		if not selected then
+			tab:Open()
+		end
+		local group
+		local pending = false
+		local function dirty()
+			if pending then
+				return
 			end
-		end)
-		layout(false)
-
-		local height = 0
-		local function row(text, size)
-			local r = box(body, 10)
-			r.BackgroundColor3 = white
-			r.BackgroundTransparency = 0.965
-			r.Size = UDim2.new(1, -5, 0, size)
-			r.Position = px(0, height)
-			height += size + 6
-			body.CanvasSize = px(0, height)
-			tab.height = height
-			layout(false)
-			local l = label(r, text, 16, false)
-			l.Position = px(11, 0)
-			l.Size = UDim2.new(1, -88, 0, 44)
+			pending = true
+			task.defer(function()
+				pending = false
+				if not dead and selected == tab then
+					arrange(tab)
+				end
+			end)
+		end
+		local function row(text, size, compact)
+			local r = box(body, radius)
+			table.insert(tab.rows, r)
+			tab.meta[r] = {
+				height = size,
+				compact = compact,
+				key = string.lower(text .. " " .. (if group then group.name else "")),
+				section = group,
+			}
+			r.Size = UDim2.new(1, -8, 0, size)
+			local edge = make("UIStroke", r, { Thickness = 1, Transparency = 0.89, Color = white })
+			local corner = r:FindFirstChildOfClass("UICorner")
+			local l = label(r, text, 13, false)
+			l.Position = px(9, 0)
+			l.Size = UDim2.new(1, -58, 1, 0)
+			local over = false
+			local function paintRow()
+				corner.CornerRadius = UDim.new(0, radius)
+				r.BackgroundColor3 = surface:Lerp(white, if over then 0.21 else 0.06)
+				r.BackgroundTransparency = 1 - shade
+				edge.Color = if over then accent else white
+				edge.Transparency = if over then 0.45 else 0.95
+			end
+			skin(paintRow)
+			link(r.MouseEnter, function()
+				over = true
+				paintRow()
+			end)
+			link(r.MouseLeave, function()
+				over = false
+				paintRow()
+			end)
+			dirty()
 			return r, l
 		end
+
+		function tab:Section(text, side)
+			assert(side == nil or side == 1 or side == 2, "section side must be 1 or 2")
+			local r = box(body)
+			local l = center(label(r, text, 12, true))
+			l.Position = px(20, 0)
+			l.Size = UDim2.new(1, -40, 1, 0)
+			local arrow = center(label(r, "−", 14, false))
+			arrow.Size = UDim2.new(0, 20, 1, 0)
+			arrow.Position = UDim2.new(1, -20, 0, 0)
+			local rule = box(r)
+			rule.BackgroundTransparency = 0.63
+			rule.BackgroundColor3 = white
+			rule.Size = UDim2.new(1, 0, 0, 1)
+			rule.Position = UDim2.new(0, 0, 1, -1)
+			group = { name = text, side = side, row = r, folded = false }
+			local section = group
+			table.insert(tab.rows, r)
+			tab.meta[r] = { height = 25, heading = true, key = text:lower(), section = section, arrow = arrow }
+			tap(r, function()
+				if search.Text ~= "" then
+					search.Text = ""
+					section.folded = false
+				else
+					section.folded = not section.folded
+				end
+				arrange(tab)
+			end)
+			dirty()
+			return tab
+		end
+		function tab:SingleColumn(on)
+			tab.single = on
+			arrange(tab)
+		end
 		local function bind(text, get, set, valid)
-			local key = name .. "/" .. text
+			local key = name .. "/" .. (if group then group.name .. "/" else "") .. text
 			assert(not fields[key], "duplicate setting: " .. key)
 			local c = { Get = get, Set = set, valid = valid, initial = get() }
 			fields[key] = c
@@ -1296,23 +1093,19 @@ function Mindless.new(options)
 		function tab:Input(placeholder)
 			local r, l = row("", 46)
 			l.Visible = false
-			return make(
-				"TextBox",
-				r,
-				{
-					Text = "",
-					TextSize = 14,
-					Font = Enum.Font.GothamMedium,
-					PlaceholderText = placeholder,
-					TextColor3 = white,
-					PlaceholderColor3 = muted,
-					ClearTextOnFocus = false,
-					BackgroundTransparency = 1,
-					ClipsDescendants = true,
-					Position = px(9, 0),
-					Size = UDim2.new(1, -18, 1, 0),
-				}
-			)
+			return make("TextBox", r, {
+				Text = "",
+				TextSize = 14,
+				Font = Enum.Font.GothamMedium,
+				PlaceholderText = placeholder,
+				TextColor3 = white,
+				PlaceholderColor3 = muted,
+				ClearTextOnFocus = false,
+				BackgroundTransparency = 1,
+				ClipsDescendants = true,
+				Position = px(9, 0),
+				Size = UDim2.new(1, -18, 1, 0),
+			})
 		end
 		function tab:Choice(options, fn)
 			local r, l = row("", 46)
@@ -1342,30 +1135,33 @@ function Mindless.new(options)
 		end
 
 		function tab:Button(text, fn)
-			local r, l = row(text, 46)
-			l.Size = UDim2.new(1, -22, 1, 0)
-			l.TextXAlignment = Enum.TextXAlignment.Center
+			local r, l = row(text, 33, 33)
+			l.Size = UDim2.new(1, -26, 1, 0)
+			center(l)
+			l.Font = Enum.Font.GothamBold
+			local ink = box(r, 9)
+			ink.Size = UDim2.fromScale(1, 1)
+			ink.BackgroundTransparency = 0.85
+			l.ZIndex = 2
 			skin(function()
-				l.TextColor3 = accent
+				ink.BackgroundColor3 = accent
 			end)
-			link(r.MouseEnter, function()
-				animate(r, { BackgroundTransparency = 0.87 })
+			tap(r, function()
+				ink.BackgroundTransparency = 0.56
+				animate(ink, { BackgroundTransparency = 0.85 }, 0.31)
+				fn()
 			end)
-			link(r.MouseLeave, function()
-				animate(r, { BackgroundTransparency = 0.965 })
-			end)
-			tap(r, fn)
 		end
 		function tab:Toggle(text, value, fn)
-			local r = row(text, 46)
+			local r = row(text, 29, 29)
 			local track = box(r, 12)
 			track.BackgroundTransparency = 0
-			track.Position = UDim2.new(1, -53, 0, 12)
-			track.Size = px(42, 22)
-			local knob = dot(track, 16)
+			track.Position = UDim2.new(1, -41, 0.5, -9)
+			track.Size = px(33, 18)
+			local knob = dot(track, 12)
 			knob.BackgroundColor3 = white
 			local function paint(slide)
-				local pos = px(if value then 31 else 11, 11)
+				local pos = px(if value then 24 else 9, 9)
 				local c = if value then accent else rgb(91, 86, 103)
 				if slide then
 					animate(knob, { Position = pos }, 0.27, true)
@@ -1418,98 +1214,85 @@ function Mindless.new(options)
 		end
 		function tab:Slider(text, lo, hi, value, fn)
 			assert(hi > lo)
-			local r = row(text, 76)
-			local n = label(r, tostring(value), 14, true)
-			n.Position = UDim2.new(1, -76, 0, 0)
-			n.Size = px(64, 44)
-			n.TextXAlignment = Enum.TextXAlignment.Right
+			local r, l = row(text, 33, 33)
+			l.Size = UDim2.new(0.5, -11, 1, 0)
+			local entry = make("TextBox", r, {
+				Size = px(37, 23),
+				Position = UDim2.new(1, -42, 0.5, -11),
+				BackgroundTransparency = 0.84,
+				Text = tostring(value),
+				TextSize = 14,
+				Font = Enum.Font.GothamBold,
+				ClearTextOnFocus = true,
+				BorderSizePixel = 0,
+			})
+			make("UICorner", entry, { CornerRadius = UDim.new(0, 7) })
 			local hit = box(r)
-			hit.Position = px(16, 34)
-			hit.Size = UDim2.new(1, -32, 0, 42)
+			hit.Position = UDim2.new(0.5, 4, 0, 0)
+			hit.Size = UDim2.new(0.5, -57, 1, 0)
 			local track = box(hit, 3)
-			track.Size = UDim2.new(1, 0, 0, 4)
-			track.Position = px(0, 19)
 			track.BackgroundColor3 = white
-			track.BackgroundTransparency = 0.8
-			local ribbon = make("Path2D", hit, { Thickness = 3, ZIndex = 2 })
-			local knob = dot(hit, 14)
+			track.BackgroundTransparency = 0.77
+			track.Size = UDim2.new(1, 0, 0, 5)
+			track.Position = UDim2.new(0, 0, 0.5, -2)
+			local fill = box(track, 3)
+			fill.BackgroundTransparency = 0
+			local knob = dot(fill, 10)
+			knob.Position = UDim2.fromScale(1, 0.5)
 			knob.BackgroundColor3 = white
-			local halo = make("UIStroke", knob, { Thickness = 3, Transparency = 0.52 })
-			local ratio = (value - lo) / (hi - lo)
-			local kick = 0
-			local lastTick = -1
-			local function paint()
-				local width = hit.AbsoluteSize.X * ratio
-				ribbon.Visible = width > 1
-				knob.Position = UDim2.new(ratio, 0, 0, 21)
-				n.Text = tostring(value)
-				if width <= 1 then
-					return
-				end
-				local a = if motion then math.min(width * 0.12, settings.wiggle * (2.3 + kick)) else 0
-				local pts = {}
-				local steps = 16
-				local span = width / steps
-				for i = 0, steps do
-					local f = i / steps
-					local phase = f * math.pi * 5 - elapsed * 5
-					local y = 21 + a * math.sin(phase) * math.sin(f * math.pi)
-					local d = a
-						* math.pi
-						/ steps
-						/ 3
-						* (5 * math.cos(phase) * math.sin(f * math.pi) + math.sin(phase) * math.cos(f * math.pi))
-					pts[i + 1] = Path2DControlPoint.new(px(f * width, y), px(-span / 3, -d), px(span / 3, d))
-				end
-				ribbon:SetControlPoints(pts)
-			end
-			table.insert(sliders, function(dt)
-				kick *= math.exp(-dt * 9)
-				if card.Visible and tab.expanded then
-					paint()
-				end
-			end)
-			link(hit:GetPropertyChangedSignal("AbsoluteSize"), paint)
+			local halo = make("UIStroke", knob, { Thickness = 2, Transparency = 0.1 })
 			skin(function()
 				halo.Color = accent
-				ribbon.Color3 = accent
-				n.TextColor3 = accent
+				fill.BackgroundColor3 = accent
+				entry.BackgroundColor3 = accent
+				entry.TextColor3 = white
 			end)
-			paint()
-			local function set(v)
+			local function set(v, drag, silent)
 				value = math.clamp(math.round(v), lo, hi)
-				ratio = (value - lo) / (hi - lo)
-				paint()
-				fn(value)
+				entry.Text = tostring(value)
+				local size = UDim2.fromScale((value - lo) / (hi - lo), 1)
+				if drag then
+					fill.Size = size
+				else
+					animate(fill, { Size = size }, 0.16)
+				end
+				if not silent then
+					fn(value)
+				end
 			end
-			scrub(hit, function(x)
-				local v = math.round(lo + x * (hi - lo))
-				if v == value then
-					return
+			set(value, true, true)
+			link(entry.FocusLost, function()
+				local v = tonumber(entry.Text)
+				if v and v == v then
+					set(v)
+				else
+					entry.Text = tostring(value)
 				end
-				kick = math.min(7, kick + 1.6)
-				if os.clock() - lastTick > 0.11 then
-					lastTick = os.clock()
-					sound("tick")
-				end
-				set(v)
-			end, function()
-				kick = 6
 			end)
-			return bind(
-				text,
-				function()
-					return value
-				end,
-				set,
-				function(v)
-					return type(v) == "number" and v >= lo and v <= hi and v % 1 == 0
+			link(hit.MouseEnter, function()
+				animate(knob, { Size = px(13, 13) }, 0.16, true)
+			end)
+			link(hit.MouseLeave, function()
+				animate(knob, { Size = px(10, 10) }, 0.18)
+			end)
+			scrub(hit, function(f)
+				local v = math.round(lo + f * (hi - lo))
+				if v ~= value then
+					set(v, true)
 				end
-			)
+			end)
+			return bind(text, function()
+				return value
+			end, function(v)
+				set(v)
+			end, function(v)
+				return type(v) == "number" and v >= lo and v <= hi and v % 1 == 0
+			end)
 		end
 
 		function tab:Color(text, color, commit, preview)
-			local r = row(text, 200)
+			local r, l = row(text, 200)
+			l.Size = UDim2.new(1, -125, 0, 44)
 			local hue, sat, val = color:ToHSV()
 			local hex = label(r, "", 13, true)
 			hex.Size = px(80, 44)
@@ -1588,7 +1371,7 @@ function Mindless.new(options)
 	end
 	local owned = {}
 	function ui:Own(instance)
-		assert(not dead, "map is closed")
+		assert(not dead, "menu is closed")
 		table.insert(owned, instance)
 		return instance
 	end
@@ -1598,14 +1381,8 @@ function Mindless.new(options)
 		end
 		dead = true
 		blur:Destroy()
-		grade:Destroy()
 		if image then
 			image:Destroy()
-		end
-		Run:UnbindFromRenderStep(renderKey)
-		release()
-		if pointerGui then
-			pointerGui:Destroy()
 		end
 		gesture = nil
 		for _, c in connections do
@@ -1670,13 +1447,168 @@ iconPaths = {
 			0,
 			0,
 		},
-		{ 9, 12, 0, 0, 0, -1.66, 12, 9, -1.66, 0, 1.66, 0, 15, 12, 0, -1.66, 0, 1.66, 12, 15, 1.66, 0, -1.66, 0, 9, 12, 0, 1.66, 0, 0 },
+		{
+			9,
+			12,
+			0,
+			0,
+			0,
+			-1.66,
+			12,
+			9,
+			-1.66,
+			0,
+			1.66,
+			0,
+			15,
+			12,
+			0,
+			-1.66,
+			0,
+			1.66,
+			12,
+			15,
+			1.66,
+			0,
+			-1.66,
+			0,
+			9,
+			12,
+			0,
+			1.66,
+			0,
+			0,
+		},
 	},
 	{
-		{ 13, 6.5, 0, 0, 0, -0.28, 13.5, 6, -0.28, 0, 0.28, 0, 14, 6.5, 0, -0.28, 0, 0.28, 13.5, 7, 0.28, 0, -0.28, 0, 13, 6.5, 0, 0.28, 0, 0 },
-		{ 17, 10.5, 0, 0, 0, -0.28, 17.5, 10, -0.28, 0, 0.28, 0, 18, 10.5, 0, -0.28, 0, 0.28, 17.5, 11, 0.28, 0, -0.28, 0, 17, 10.5, 0, 0.28, 0, 0 },
-		{ 8, 7.5, 0, 0, 0, -0.28, 8.5, 7, -0.28, 0, 0.28, 0, 9, 7.5, 0, -0.28, 0, 0.28, 8.5, 8, 0.28, 0, -0.28, 0, 8, 7.5, 0, 0.28, 0, 0 },
-		{ 6, 12.5, 0, 0, 0, -0.28, 6.5, 12, -0.28, 0, 0.28, 0, 7, 12.5, 0, -0.28, 0, 0.28, 6.5, 13, 0.28, 0, -0.28, 0, 6, 12.5, 0, 0.28, 0, 0 },
+		{
+			13,
+			6.5,
+			0,
+			0,
+			0,
+			-0.28,
+			13.5,
+			6,
+			-0.28,
+			0,
+			0.28,
+			0,
+			14,
+			6.5,
+			0,
+			-0.28,
+			0,
+			0.28,
+			13.5,
+			7,
+			0.28,
+			0,
+			-0.28,
+			0,
+			13,
+			6.5,
+			0,
+			0.28,
+			0,
+			0,
+		},
+		{
+			17,
+			10.5,
+			0,
+			0,
+			0,
+			-0.28,
+			17.5,
+			10,
+			-0.28,
+			0,
+			0.28,
+			0,
+			18,
+			10.5,
+			0,
+			-0.28,
+			0,
+			0.28,
+			17.5,
+			11,
+			0.28,
+			0,
+			-0.28,
+			0,
+			17,
+			10.5,
+			0,
+			0.28,
+			0,
+			0,
+		},
+		{
+			8,
+			7.5,
+			0,
+			0,
+			0,
+			-0.28,
+			8.5,
+			7,
+			-0.28,
+			0,
+			0.28,
+			0,
+			9,
+			7.5,
+			0,
+			-0.28,
+			0,
+			0.28,
+			8.5,
+			8,
+			0.28,
+			0,
+			-0.28,
+			0,
+			8,
+			7.5,
+			0,
+			0.28,
+			0,
+			0,
+		},
+		{
+			6,
+			12.5,
+			0,
+			0,
+			0,
+			-0.28,
+			6.5,
+			12,
+			-0.28,
+			0,
+			0.28,
+			0,
+			7,
+			12.5,
+			0,
+			-0.28,
+			0,
+			0.28,
+			6.5,
+			13,
+			0.28,
+			0,
+			-0.28,
+			0,
+			6,
+			12.5,
+			0,
+			0.28,
+			0,
+			0,
+		},
 		{
 			12,
 			2,
@@ -1750,7 +1682,44 @@ iconPaths = {
 		{ 16, 16, 0, 0, 0, 0, 22, 16, 0, 0, 0, 0, 22, 22, 0, 0, 0, 0, 16, 22, 0, 0, 0, 0, 16, 16, 0, 0, 0, 0 },
 		{ 2, 16, 0, 0, 0, 0, 8, 16, 0, 0, 0, 0, 8, 22, 0, 0, 0, 0, 2, 22, 0, 0, 0, 0, 2, 16, 0, 0, 0, 0 },
 		{ 9, 2, 0, 0, 0, 0, 15, 2, 0, 0, 0, 0, 15, 8, 0, 0, 0, 0, 9, 8, 0, 0, 0, 0, 9, 2, 0, 0, 0, 0 },
-		{ 5, 16, 0, 0, 0, 0, 5, 13, 0, 0, 0, -0.55, 6, 12, -0.55, 0, 0, 0, 18, 12, 0, 0, 0.55, 0, 19, 13, 0, -0.55, 0, 0, 19, 16, 0, 0, 0, 0 },
+		{
+			5,
+			16,
+			0,
+			0,
+			0,
+			0,
+			5,
+			13,
+			0,
+			0,
+			0,
+			-0.55,
+			6,
+			12,
+			-0.55,
+			0,
+			0,
+			0,
+			18,
+			12,
+			0,
+			0,
+			0.55,
+			0,
+			19,
+			13,
+			0,
+			-0.55,
+			0,
+			0,
+			19,
+			16,
+			0,
+			0,
+			0,
+			0,
+		},
 		{ 12, 12, 0, 0, 0, 0, 12, 8, 0, 0, 0, 0 },
 	},
 	{
@@ -1968,7 +1937,38 @@ iconPaths = {
 			0,
 			0,
 		},
-		{ 9, 13, 0, 0, 0, -1.66, 12, 10, -1.66, 0, 1.66, 0, 15, 13, 0, -1.66, 0, 1.66, 12, 16, 1.66, 0, -1.66, 0, 9, 13, 0, 1.66, 0, 0 },
+		{
+			9,
+			13,
+			0,
+			0,
+			0,
+			-1.66,
+			12,
+			10,
+			-1.66,
+			0,
+			1.66,
+			0,
+			15,
+			13,
+			0,
+			-1.66,
+			0,
+			1.66,
+			12,
+			16,
+			1.66,
+			0,
+			-1.66,
+			0,
+			9,
+			13,
+			0,
+			1.66,
+			0,
+			0,
+		},
 	},
 	{
 		{
@@ -2146,7 +2146,44 @@ iconPaths = {
 			0,
 			0,
 		},
-		{ 17, 21, 0, 0, 0, 0, 17, 14, 0, 0, 0, -0.55, 16, 13, 0.55, 0, 0, 0, 8, 13, 0, 0, -0.55, 0, 7, 14, 0, -0.55, 0, 0, 7, 21, 0, 0, 0, 0 },
+		{
+			17,
+			21,
+			0,
+			0,
+			0,
+			0,
+			17,
+			14,
+			0,
+			0,
+			0,
+			-0.55,
+			16,
+			13,
+			0.55,
+			0,
+			0,
+			0,
+			8,
+			13,
+			0,
+			0,
+			-0.55,
+			0,
+			7,
+			14,
+			0,
+			-0.55,
+			0,
+			0,
+			7,
+			21,
+			0,
+			0,
+			0,
+			0,
+		},
 		{ 7, 3, 0, 0, 0, 0, 7, 7, 0, 0, 0, 0.55, 8, 8, -0.55, 0, 0, 0, 15, 8, 0, 0, 0, 0 },
 	},
 	{ { 15, 18, 0, 0, 0, 0, 9, 12, 0, 0, 0, 0, 15, 6, 0, 0, 0, 0 } },
