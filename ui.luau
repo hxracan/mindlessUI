@@ -51,7 +51,7 @@ function Mindless.new(options)
 		Name = "Mindless",
 		ResetOnSpawn = false,
 		ScreenInsets = Enum.ScreenInsets.CoreUISafeInsets,
-		DisplayOrder = opt.DisplayOrder or 10,
+		DisplayOrder = opt.DisplayOrder or 1000000,
 		ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
 	})
 	local root = box(gui)
@@ -64,6 +64,91 @@ function Mindless.new(options)
 	local function link(signal, fn)
 		table.insert(connections, signal:Connect(fn))
 	end
+	local run = game:GetService("RunService")
+	local layerParent = gui.Parent
+	local watched = {}
+	local mouseState
+	local renderName = "mindless-" .. game:GetService("HttpService"):GenerateGUID(false)
+	local modal = make("TextButton", root, {
+		Name = "focus",
+		Size = UDim2.fromScale(1, 1),
+		Text = "",
+		Modal = opt.UnlockMouse ~= false,
+		Active = true,
+		Selectable = false,
+		AutoButtonColor = false,
+		BackgroundColor3 = rgb(7, 8, 14),
+		BackgroundTransparency = 0.94,
+		ZIndex = 1,
+	})
+	local function front()
+		if dead then
+			return
+		end
+		local order = opt.DisplayOrder or 1000000
+		for other in watched do
+			if other.Enabled then
+				order = math.max(order, other.DisplayOrder + 1)
+			end
+		end
+		gui.DisplayOrder = math.min(2147483647, order)
+	end
+	local function watch(other)
+		if other == gui or not other:IsA("ScreenGui") or watched[other] then
+			return
+		end
+		if other:GetAttribute("MindlessWindow") == true then
+			return
+		end
+		watched[other] = {
+			other:GetPropertyChangedSignal("DisplayOrder"):Connect(front),
+			other:GetPropertyChangedSignal("Enabled"):Connect(front),
+		}
+		front()
+	end
+	local function unwatch(other)
+		if watched[other] then
+			for _, c in watched[other] do
+				c:Disconnect()
+			end
+			watched[other] = nil
+		end
+	end
+	local function updateMouse()
+		if dead or not mouseState then
+			return
+		end
+		if Input.MouseBehavior ~= Enum.MouseBehavior.Default then
+			Input.MouseBehavior = Enum.MouseBehavior.Default
+		end
+		if not Input.MouseIconEnabled then
+			Input.MouseIconEnabled = true
+		end
+	end
+	local function focus()
+		local open = gui.Enabled and not hidden and not dead
+		if not dead then
+			modal.Visible = open
+		end
+		if open and Input.MouseEnabled and opt.UnlockMouse ~= false and not mouseState then
+			mouseState = { behavior = Input.MouseBehavior, icon = Input.MouseIconEnabled }
+			updateMouse()
+			run:BindToRenderStep(renderName, Enum.RenderPriority.Last.Value, updateMouse)
+		elseif not open and mouseState then
+			run:UnbindFromRenderStep(renderName)
+			Input.MouseBehavior = mouseState.behavior
+			Input.MouseIconEnabled = mouseState.icon
+			mouseState = nil
+		end
+	end
+	gui:SetAttribute("MindlessWindow", true)
+	link(layerParent.ChildAdded, watch)
+	link(layerParent.ChildRemoved, unwatch)
+	for _, other in layerParent:GetChildren() do
+		watch(other)
+	end
+	front()
+
 	local function skin(fn)
 		table.insert(skins, fn)
 		fn()
@@ -152,26 +237,48 @@ function Mindless.new(options)
 		clip:Play()
 	end
 	local function pictogram(parent, index, centered)
-		local icon = box(parent)
+		local icon = box(parent, nil, 3)
+		icon.Name = "lucide"
 		icon.Size = px(24, 24)
 		icon.Position = if centered then UDim2.new(0.5, -12, 0.5, -12) else UDim2.new(0, 13, 0.5, -12)
-		for _, path in iconPaths[index] do
-			local curve = make("Path2D", icon, { Thickness = 1.85, Color3 = white })
-			local pts = {}
-			for i = 1, #path, 6 do
-				table.insert(
-					pts,
-					Path2DControlPoint.new(
-						px(path[i], path[i + 1]),
-						px(path[i + 2], path[i + 3]),
-						px(path[i + 4], path[i + 5])
-					)
-				)
+		local function segment(x, y, u, v)
+			local dx, dy = u - x, v - y
+			local len = math.sqrt(dx * dx + dy * dy)
+			if len < 0.01 then
+				return
 			end
-			curve:SetControlPoints(pts)
+			local part = box(icon, 1, 1)
+			part.AnchorPoint = Vector2.new(0.5, 0.5)
+			part.Position = px((x + u) / 2, (y + v) / 2)
+			part.Size = px(len + 1.5, 2)
+			part.Rotation = math.deg(math.atan2(dy, dx))
+			part.BackgroundColor3 = white
+			part.BackgroundTransparency = 0
+		end
+		for _, path in iconPaths[index] or iconPaths[1] do
+			for i = 1, #path - 6, 6 do
+				local ax, ay = path[i], path[i + 1]
+				local bx, by = path[i + 6], path[i + 7]
+				local x1, y1 = ax + path[i + 4], ay + path[i + 5]
+				local x2, y2 = bx + path[i + 8], by + path[i + 9]
+				local curved = x1 ~= ax or y1 ~= ay or x2 ~= bx or y2 ~= by
+				local steps = if curved
+					then math.clamp(math.ceil((math.abs(bx - ax) + math.abs(by - ay)) * 0.48), 3, 10)
+					else 1
+				local x0, y0 = ax, ay
+				for k = 1, steps do
+					local t = k / steps
+					local a = 1 - t
+					local u = a ^ 3 * ax + 3 * a * a * t * x1 + 3 * a * t * t * x2 + t ^ 3 * bx
+					local v = a ^ 3 * ay + 3 * a * a * t * y1 + 3 * a * t * t * y2 + t ^ 3 * by
+					segment(x0, y0, u, v)
+					x0, y0 = u, v
+				end
+			end
 		end
 		return icon
 	end
+
 	local image
 	if not opt.Icon or opt.Icon == "" then
 		pcall(function()
@@ -328,13 +435,53 @@ function Mindless.new(options)
 		o.TextXAlignment = Enum.TextXAlignment.Center
 		return o
 	end
+	local meter = box(root, 16, 2)
+	meter.BackgroundTransparency = 0.22
+	meter.AnchorPoint = Vector2.new(0.5, 0)
+	meter.Position = UDim2.new(0.5, 0, 0, 4)
+	meter.Size = px(208, 29)
+	meter.Visible = false
+	local stats = center(label(meter, "mindless", 12, true))
+	local clock = false
+	local frames, seconds = 0, 0
+	skin(function()
+		meter.BackgroundColor3 = surface
+	end)
+	function ui:HUD(key, v)
+		if key == "enabled" then
+			meter.Visible = v
+		elseif key == "clock" then
+			clock = v
+		elseif key == "opacity" then
+			meter.BackgroundTransparency = 1 - v
+		end
+	end
+	link(run.Heartbeat, function(dt)
+		if not meter.Visible or not gui.Enabled then
+			return
+		end
+		frames += 1
+		seconds += dt
+		if seconds < 0.65 then
+			return
+		end
+		local fps = math.round(frames / seconds)
+		local ping = math.round(Players.LocalPlayer:GetNetworkPing() * 1000)
+		stats.Text = (if clock then os.date("%H:%M") else "mindless")
+			.. "   ·   "
+			.. fps
+			.. " fps   ·   "
+			.. ping
+			.. " ms"
+		frames, seconds = 0, 0
+	end)
 	local selected
 	local x, y, w, h
 	local margin = 8
 	local width, height = 574, 406
 	local gap, radius, shade = 2, 6, 0.22
 	local blur = make("BlurEffect", game:GetService("Lighting"), { Name = "mindless", Size = 5 })
-	local window = box(root, 16)
+	local window = box(root, 16, 3)
 	window.Active = true
 	local outline = make("UIStroke", window, { Thickness = 1, Transparency = 0.64, Color = white })
 	make("UIGradient", window, { Rotation = 65, Color = ColorSequence.new(white, rgb(163, 164, 188)) })
@@ -383,28 +530,25 @@ function Mindless.new(options)
 		blur.Enabled = gui.Enabled and not hidden and blur.Size > 0
 	end
 	skin(sync)
-	local search = make(
-		"TextBox",
-		window,
-		{
-			Text = "",
-			PlaceholderText = "filter…",
-			ClearTextOnFocus = false,
-			TextColor3 = white,
-			PlaceholderColor3 = muted,
-			TextSize = 13,
-			Font = Enum.Font.GothamMedium,
-			BackgroundColor3 = rgb(0, 0, 0),
-			BackgroundTransparency = 0.65,
-			BorderSizePixel = 0,
-			ClipsDescendants = true,
-		}
-	)
+	local search = make("TextBox", window, {
+		Text = "",
+		PlaceholderText = "filter…",
+		ClearTextOnFocus = false,
+		TextColor3 = white,
+		PlaceholderColor3 = muted,
+		TextSize = 13,
+		Font = Enum.Font.GothamMedium,
+		BackgroundColor3 = rgb(0, 0, 0),
+		BackgroundTransparency = 0.65,
+		BorderSizePixel = 0,
+		ClipsDescendants = true,
+	})
 	make("UICorner", search, { CornerRadius = UDim.new(0, 12) })
 	local empty = center(label(window, "no matching controls", 14, false))
 	local spacious = Input.TouchEnabled
-	local dock = box(root, 21, 3)
-	dock.BackgroundTransparency = 0.24
+	local dock = box(root, 22, 6)
+	dock.Active = true
+	dock.BackgroundTransparency = 0.11
 	make("UIStroke", dock, { Color = white, Transparency = 0.77 })
 	nav.Parent = dock
 	nav.ScrollingDirection = Enum.ScrollingDirection.X
@@ -417,7 +561,7 @@ function Mindless.new(options)
 		local column = if dual then math.floor((w - 34) / 2) else w - 24
 		local levels = { 0, 0 }
 		local counts = 0
-		local visible = {}
+
 		for _, r in t.rows do
 			local data = t.meta[r]
 			local match = query == "" or string.find(data.key, query, 1, true) ~= nil
@@ -462,6 +606,289 @@ function Mindless.new(options)
 			pageTitle.Text = t.name
 		end
 	end
+	local splash
+	local introId = 0
+	local startup
+	local function endIntro()
+		if not splash then
+			return
+		end
+		introId += 1
+		local overlay = splash
+		splash = nil
+		if startup then
+			startup:Stop()
+			startup:Destroy()
+			startup = nil
+		end
+		overlay:Destroy()
+		if dead then
+			return
+		end
+		window.Visible = not hidden
+		dock.Visible = true
+		window.Position = px(x, y + 12)
+		animate(window, { Position = px(x, y) }, 0.28, true)
+	end
+	function ui:Intro()
+		if dead or splash or hidden or not gui.Enabled then
+			return
+		end
+		finish(true)
+		introId += 1
+		local id = introId
+		window.Visible = false
+		dock.Visible = false
+		local cover = make(
+			"TextButton",
+			root,
+			{
+				Name = "intro",
+				Text = "",
+				Active = true,
+				Selectable = false,
+				AutoButtonColor = false,
+				Size = UDim2.fromScale(1, 1),
+				ZIndex = 30,
+				BackgroundColor3 = rgb(15, 13, 22),
+				BackgroundTransparency = 0.055,
+				BorderSizePixel = 0,
+			}
+		)
+		splash = cover
+		task.delay(2, function()
+			if introId == id then
+				endIntro()
+			end
+		end)
+		make("UIGradient", cover, { Rotation = 65, Color = ColorSequence.new(white, rgb(130, 123, 159)) })
+		local stage = box(cover, nil, 2)
+		stage.Size = px(260, 230)
+		stage.AnchorPoint = Vector2.new(0.5, 0.5)
+		stage.Position = UDim2.fromScale(0.5, 0.5)
+		local scale = math.clamp(root.AbsoluteSize.Y / 255, 0.58, 1)
+		local zoom = make("UIScale", stage, { Scale = scale * 0.84 })
+		animate(zoom, { Scale = scale }, 0.48, true)
+		for j = 1, 2 do
+			local halo = box(stage, 100)
+			halo.AnchorPoint = Vector2.new(0.5, 0.5)
+			halo.Position = px(130, 78)
+			halo.Size = px(90, 90)
+			local line = make("UIStroke", halo, { Thickness = 1, Color = accent, Transparency = 0.67 })
+			task.delay(0.12 * j, function()
+				if introId ~= id then
+					return
+				end
+				local size = 140 + j * 32
+				animate(halo, { Size = px(size, size) }, 1.35)
+				animate(line, { Transparency = 1 }, 1.35)
+			end)
+		end
+		local mark = logo(stage, 112)
+		mark.Position = px(74, 13)
+		mark.Rotation = -7
+		animate(mark, { Rotation = 0, Position = px(74, 21) }, 0.53, true)
+		local caption = center(label(stage, opt.Title or "mindless", 28, true))
+		place(caption, 0, 148, 260, 36)
+		local bar = box(stage, 2)
+		place(bar, 56, 198, 148, 3)
+		bar.BackgroundColor3 = white
+		bar.BackgroundTransparency = 0.8
+		local fill = box(bar, 2)
+		fill.BackgroundTransparency = 0
+		fill.BackgroundColor3 = accent
+		fill.Size = UDim2.fromScale(0, 1)
+		animate(fill, { Size = UDim2.fromScale(1, 1) }, 1.85)
+		local skip = center(label(cover, "tap to skip", 12, false))
+		skip.TextColor3 = muted
+		skip.Position = UDim2.new(0, 0, 1, -29)
+		skip.Size = UDim2.new(1, 0, 0, 24)
+		for j, offset in { 103, 143, 122 } do
+			task.delay(0.27 + j * 0.27, function()
+				if introId ~= id then
+					return
+				end
+				local drop = dot(stage, 7)
+				drop.BackgroundColor3 = accent
+				drop.Position = px(offset, if j == 2 then 111 else 101)
+				drop.Size = px(6, 11)
+				animate(drop, { Position = px(offset, 143), Size = px(4, 5), BackgroundTransparency = 1 }, 0.53)
+			end)
+		end
+		if settings.sound and opt.LoadingSound ~= false then
+			local uri = opt.LoadingSound
+			if type(uri) == "string" and uri ~= "" then
+				startup = make("Sound", gui, { Name = "startup", SoundId = uri, Volume = 0.45 })
+				startup:Play()
+			else
+				sound("open")
+				task.delay(0.58, function()
+					if introId == id then
+						sound("save")
+					end
+				end)
+			end
+		end
+		cover.Activated:Connect(endIntro)
+	end
+
+	local finder = box(root, 15, 12)
+	finder.Visible = false
+	finder.Active = true
+	finder.BackgroundTransparency = 0.04
+	make("UIStroke", finder, { Color = white, Transparency = 0.67 })
+	local query = make(
+		"TextBox",
+		finder,
+		{
+			Text = "",
+			TextSize = 15,
+			Font = Enum.Font.GothamMedium,
+			PlaceholderText = "find a setting…",
+			PlaceholderColor3 = muted,
+			ClearTextOnFocus = false,
+			TextColor3 = white,
+			TextXAlignment = Enum.TextXAlignment.Left,
+			BackgroundTransparency = 1,
+		}
+	)
+	query.Position = px(16, 0)
+	query.Size = UDim2.new(1, -65, 0, 45)
+	local dismiss = center(label(finder, "×", 24, false))
+	dismiss.Position = UDim2.new(1, -44, 0, 0)
+	dismiss.Size = px(44, 44)
+	local resultRows = {}
+	local chosen = 1
+	local function hideFinder()
+		finder.Visible = false
+		query:ReleaseFocus()
+	end
+	local function chooseResult(i)
+		local node = resultRows[i]
+		if not node or not node.match then
+			return
+		end
+		local match = node.match
+		hideFinder()
+		search.Text = ""
+		if match.data.section then
+			match.data.section.folded = false
+		end
+		match.tab:Open()
+		arrange(match.tab)
+		local scroll = match.tab.body
+		scroll.CanvasPosition = Vector2.new(
+			0,
+			math.clamp(
+				match.row.Position.Y.Offset - 30,
+				0,
+				math.max(0, scroll.CanvasSize.Y.Offset - scroll.Size.Y.Offset)
+			)
+		)
+		local row = match.row
+		local original = row.BackgroundTransparency
+		row.BackgroundTransparency = 0.13
+		animate(row, { BackgroundTransparency = original }, 0.65)
+	end
+	local function results()
+		local limit = math.clamp(math.floor((root.AbsoluteSize.Y - 70) / 41), 1, 6)
+		local needle = query.Text:lower()
+		local matches = {}
+		for _, tab in items do
+			for _, row in tab.rows do
+				local data = tab.meta[row]
+				if
+					not data.heading
+					and data.title ~= ""
+					and (tab.name:lower() .. " " .. data.key):find(needle, 1, true)
+				then
+					table.insert(matches, { row = row, tab = tab, data = data })
+					if #matches >= limit then
+						break
+					end
+				end
+			end
+			if #matches >= limit then
+				break
+			end
+		end
+		local width = math.min(414, math.max(210, root.AbsoluteSize.X - 20))
+		local height = 50 + 41 * math.max(1, #matches)
+		finder.Size = px(width, height)
+		finder.Position = UDim2.new(0.5, -width / 2, 0.5, -height / 2)
+		chosen = math.clamp(chosen, 1, math.max(1, #matches))
+		for i, node in resultRows do
+			local item = matches[i]
+			node.match = item
+			node.box.Visible = i <= math.max(1, #matches)
+			node.box.BackgroundColor3 = accent
+			node.box.BackgroundTransparency = if i == chosen then 0.78 else 1
+			node.title.Text = if item then item.data.title else "no results"
+			node.path.Text = if item then item.tab.name else ""
+		end
+	end
+	for i = 1, 6 do
+		local row = box(finder, 8)
+		row.Position = px(7, 44 + (i - 1) * 41)
+		row.Size = UDim2.new(1, -14, 0, 39)
+		local name = label(row, "", 14, true)
+		name.Position = px(9, 0)
+		name.Size = UDim2.new(1, -116, 1, 0)
+		local path = label(row, "", 12, false)
+		path.TextXAlignment = Enum.TextXAlignment.Right
+		path.TextColor3 = muted
+		path.Position = UDim2.new(1, -104, 0, 0)
+		path.Size = px(94, 39)
+		resultRows[i] = { box = row, title = name, path = path }
+		tap(row, function()
+			chooseResult(i)
+		end)
+	end
+	skin(function()
+		finder.BackgroundColor3 = surface
+	end)
+	tap(dismiss, hideFinder)
+	link(query:GetPropertyChangedSignal("Text"), function()
+		chosen = 1
+		results()
+	end)
+	link(query.FocusLost, function(enter)
+		if enter and finder.Visible then
+			chooseResult(chosen)
+		end
+	end)
+	function ui:Find()
+		if splash then
+			endIntro()
+		end
+		if hidden then
+			ui:Minimize(false)
+		end
+		finder.Visible = true
+		query.Text = ""
+		chosen = 1
+		results()
+		query:CaptureFocus()
+	end
+	local shortcut = make(
+		"TextButton",
+		dock,
+		{ Text = "", BorderSizePixel = 0, AutoButtonColor = false, BackgroundTransparency = 1, Active = true }
+	)
+	local lens = box(shortcut, 8)
+	lens.Position = UDim2.new(0.5, -9, 0.5, -10)
+	lens.Size = px(14, 14)
+	make("UIStroke", lens, { Thickness = 2, Color = white })
+	local handle = box(shortcut, 1)
+	handle.BackgroundColor3 = white
+	handle.BackgroundTransparency = 0
+	handle.Size = px(10, 2)
+	handle.Position = UDim2.new(0.5, 2, 0.5, 5)
+	handle.Rotation = 45
+	link(shortcut.Activated, function()
+		ui:Find()
+	end)
+
 	local function layout()
 		local size = root.AbsoluteSize
 		local sw, sh = size.X, size.Y
@@ -469,7 +896,8 @@ function Mindless.new(options)
 			sw, sh = 900, 600
 		end
 		local pad = if sw < 500 or sh < 370 then 4 else margin
-		local dh = if sh < 330 then 40 else 46
+		local wide = sw >= 650 and sh >= 390
+		local dh = if wide then 60 else 46
 		local lastW, lastH = w, h
 		w = math.min(width, math.max(190, sw - 2 * pad))
 		h = math.min(height, math.max(105, sh - dh - 2 * pad - 7))
@@ -490,17 +918,26 @@ function Mindless.new(options)
 		place(across, 0, top, w, 1)
 		down.Visible = false
 		place(empty, 0, top, w, h - top)
-		local step = math.clamp(math.floor((sw - 18) / math.max(1, #items)), 40, 51)
-		local dw = math.min(sw - 2 * pad, #items * step + 8)
-		place(dock, math.clamp(x + (w - dw) / 2, pad, math.max(pad, sw - dw - pad)), y + h + 7, dw, dh)
-		place(nav, 4, 0, dw - 8, dh)
+		local limit = sw - pad * 2
+		local step = if wide
+			then math.min(81, math.floor((limit - 57) / math.max(1, #items)))
+			else math.min(52, math.floor((limit - 54) / math.max(1, #items)))
+		step = math.max(36, step)
+		local dw = math.min(limit, #items * step + 54)
+		place(dock, (sw - dw) / 2, sh - dh - pad, dw, dh)
+		place(nav, 4, 0, dw - 52, dh)
 		nav.CanvasSize = px(#items * step, 0)
+		place(shortcut, dw - 48, 0, 45, dh)
+		if finder.Visible then
+			results()
+		end
 		place(grab, w - 33, h - 33, 33, 33)
 		grab.Visible = sw > 440 and sh > 330
 		for i, t in items do
 			place(t.key, (i - 1) * step + 1, 3, step - 2, dh - 6)
-			t.text.Visible = false
-			t.icon.Position = UDim2.new(0.5, -12, 0.5, -12)
+			t.text.Visible = wide
+			place(t.text, 0, 31, step - 2, 20)
+			t.icon.Position = if wide then UDim2.new(0.5, -12, 0, 5) else UDim2.new(0.5, -12, 0.5, -12)
 			place(t.body, 8, top + 4, w - 13, h - top - 12)
 			if lastW ~= w or lastH ~= h or t == selected then
 				arrange(t)
@@ -517,6 +954,7 @@ function Mindless.new(options)
 	local function move(handle, resizing)
 		capture(handle, function()
 			local a, b, c, d = x, y, w, h
+			local originalW, originalH = width, height
 			return function(delta)
 				if resizing then
 					width = math.clamp(c + delta.X, 375, 860)
@@ -527,7 +965,7 @@ function Mindless.new(options)
 				layout()
 			end, function(cancel)
 				if cancel then
-					x, y, width, height = a, b, c, d
+					x, y, width, height = a, b, originalW, originalH
 					layout()
 				end
 			end
@@ -564,9 +1002,12 @@ function Mindless.new(options)
 	end
 	function ui:Minimize(value)
 		finish(true)
+		endIntro()
+		hideFinder()
 		hidden = value
+		focus()
 		window.Visible = not value
-		dock.Visible = not value
+		dock.Visible = true
 		reopen.Visible = value
 		if not value then
 			window.Position = px(x, y + 8)
@@ -581,7 +1022,29 @@ function Mindless.new(options)
 		ui:Minimize(false)
 	end)
 	link(Input.InputBegan, function(input, processed)
-		if not processed and not gesture and input.KeyCode == Enum.KeyCode.RightShift then
+		if not gui.Enabled or gesture then
+			return
+		end
+		if finder.Visible then
+			if input.KeyCode == Enum.KeyCode.Escape then
+				hideFinder()
+			elseif input.KeyCode == Enum.KeyCode.Down then
+				chosen += 1
+				results()
+			elseif input.KeyCode == Enum.KeyCode.Up then
+				chosen -= 1
+				results()
+			end
+			return
+		end
+		if
+			input.KeyCode == Enum.KeyCode.K
+			and (Input:IsKeyDown(Enum.KeyCode.LeftControl) or Input:IsKeyDown(Enum.KeyCode.RightControl))
+		then
+			ui:Find()
+			return
+		end
+		if input.KeyCode == Enum.KeyCode.RightShift and not Input:GetFocusedTextBox() then
 			ui:Minimize(not hidden)
 		end
 	end)
@@ -590,7 +1053,15 @@ function Mindless.new(options)
 		x, y = nil, nil
 		layout()
 	end)
-	link(gui:GetPropertyChangedSignal("Enabled"), sync)
+	link(gui:GetPropertyChangedSignal("Enabled"), function()
+		if not gui.Enabled then
+			finish(true)
+			endIntro()
+			hideFinder()
+		end
+		sync()
+		focus()
+	end)
 	layout()
 
 	local fields = {}
@@ -742,17 +1213,22 @@ function Mindless.new(options)
 	function ui:Tab(name, index)
 		local tab = { name = name, rows = {}, meta = {} }
 		table.insert(items, tab)
-		local key = box(nav, 10)
+		local key = make(
+			"TextButton",
+			nav,
+			{ Text = "", Name = name, AutoButtonColor = false, BackgroundTransparency = 1, BorderSizePixel = 0, Active = true }
+		)
+		make("UICorner", key, { CornerRadius = UDim.new(0, 16) })
 		tab.key = key
 		local icon = pictogram(key, index or ((#items - 1) % 8 + 1), false)
 		tab.icon = icon
-		local text = label(key, name, 14, true)
+		local text = center(label(key, name, 11, true))
 		text.Position = px(43, 0)
 		text.Size = UDim2.new(1, -46, 1, 0)
 		tab.text = text
 		local flag = box(key, 2)
-		flag.Size = px(3, 18)
-		flag.Position = UDim2.new(0, 0, 0.5, -9)
+		flag.Size = px(3, 14)
+		flag.Position = UDim2.new(0, 0, 0.5, -7)
 		flag.BackgroundTransparency = 0
 		local body = make("ScrollingFrame", window, {
 			Visible = false,
@@ -762,6 +1238,7 @@ function Mindless.new(options)
 			ScrollingDirection = Enum.ScrollingDirection.Y,
 		})
 		tab.body = body
+		local lift = make("UIScale", icon, { Scale = 1 })
 		local function paint()
 			local active = selected == tab
 			key.BackgroundColor3 = accent
@@ -771,17 +1248,21 @@ function Mindless.new(options)
 			text.TextColor3 = if active then white else muted
 			body.ScrollBarImageColor3 = accent
 			for _, p in icon:GetChildren() do
-				p.Color3 = if active then accent else white
+				if p:IsA("Frame") then
+					p.BackgroundColor3 = if active then accent else white
+				end
 			end
 		end
 		tab.paint = paint
 		skin(paint)
 		link(key.MouseEnter, function()
+			animate(lift, { Scale = 1.09 }, 0.2, true)
 			if selected ~= tab then
 				animate(key, { BackgroundTransparency = 0.9 }, 0.12)
 			end
 		end)
 		link(key.MouseLeave, function()
+			animate(lift, { Scale = 1 }, 0.17)
 			if selected ~= tab then
 				animate(key, { BackgroundTransparency = 1 }, 0.14)
 			end
@@ -804,8 +1285,21 @@ function Mindless.new(options)
 			body.Position = px(target.X.Offset + 6, target.Y.Offset)
 			animate(body, { Position = target }, 0.19)
 		end
-		tap(key, function()
+		link(key.Activated, function()
+			if splash then
+				endIntro()
+				return
+			end
+			hideFinder()
+			if hidden then
+				ui:Minimize(false)
+			end
+			sound("tap")
 			tab:Open()
+			if motion then
+				lift.Scale = 0.84
+				animate(lift, { Scale = 1 }, 0.26, true)
+			end
 		end)
 		layout()
 		if not selected then
@@ -829,6 +1323,7 @@ function Mindless.new(options)
 			local r = box(body, radius)
 			table.insert(tab.rows, r)
 			tab.meta[r] = {
+				title = text,
 				height = size,
 				compact = compact,
 				key = string.lower(text .. " " .. (if group then group.name else "")),
@@ -1199,6 +1694,11 @@ function Mindless.new(options)
 			return
 		end
 		dead = true
+		focus()
+		endIntro()
+		for other in watched do
+			unwatch(other)
+		end
 		blur:Destroy()
 		if image then
 			image:Destroy()
@@ -1217,6 +1717,14 @@ function Mindless.new(options)
 	function ui:Destroy()
 		cleanup()
 		gui:Destroy()
+	end
+	focus()
+	if opt.Intro ~= false then
+		task.defer(function()
+			if not dead then
+				ui:Intro()
+			end
+		end)
 	end
 	return ui
 end
