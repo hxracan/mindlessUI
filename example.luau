@@ -49,7 +49,7 @@ local function setFov(n)
 		cam.FieldOfView = n
 	end
 end
-camera:Slider("field of view", 40, 100, math.round(workspace.CurrentCamera.FieldOfView), setFov)
+camera:Slider("field of view", 40, 100, math.clamp(math.round(if workspace.CurrentCamera then workspace.CurrentCamera.FieldOfView else 70), 40, 100), setFov)
 
 local lighting = game:GetService("Lighting")
 local world = app:Tab("world")
@@ -64,12 +64,8 @@ world:Slider("brightness", 0, 10, math.clamp(math.round(lighting.Brightness), 0,
 end)
 
 local function effect(class)
-	local e = Instance.new(class)
+	local e = app:Own(Instance.new(class))
 	e.Enabled = false
-	e.Parent = script
-	script.Destroying:Connect(function()
-		e:Destroy()
-	end)
 	return e
 end
 local bloom = effect("BloomEffect")
