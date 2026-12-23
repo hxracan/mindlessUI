@@ -593,6 +593,12 @@ function Mindless.new(options)
 		end
 		return tab
 	end
+	local owned = {}
+	function ui:Own(instance)
+		assert(not dead, "map is closed")
+		table.insert(owned, instance)
+		return instance
+	end
 	local function cleanup()
 		if dead then
 			return
@@ -603,6 +609,10 @@ function Mindless.new(options)
 			c:Disconnect()
 		end
 		table.clear(connections)
+		for _, instance in owned do
+			instance:Destroy()
+		end
+		table.clear(owned)
 	end
 	link(gui.Destroying, cleanup)
 	function ui:Destroy()
