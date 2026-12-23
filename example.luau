@@ -1,4 +1,4 @@
-local Mindless = require(script.Parent:WaitForChild("Mindless"))
+local Mindless = require(script.Parent:WaitForChild("ui"))
 local pink = Color3.fromRGB(255, 111, 144)
 local app = Mindless.new({
 	Title = "mindless",
